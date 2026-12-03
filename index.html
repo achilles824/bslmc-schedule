@@ -80,7 +80,7 @@
     setTimeout(() => rej(new Error("Timed out. The network may be blocking sign-in. Try your phone's hotspot.")), ms))]);
   // Soft launch: while false, the gate offers "Not now" so staff keep access
   // during the sign-up window. Flip to true when reads are locked (spec step 7).
-  const GATE_ENFORCED = false;
+  const GATE_ENFORCED = true;
   const SKIP_KEY = "bslmcGateSkip";
   const canSkip = () => { if (GATE_ENFORCED) return false; try { return sessionStorage.getItem(SKIP_KEY) === "1"; } catch (e) { return false; } };
   const gate = on => setGated(on && !canSkip());
