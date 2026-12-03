@@ -1826,8 +1826,8 @@ function showList(user, all, appr, admin) {
     <div class="admin-lock" id="adminLock">
       <div style="font-size:40px;margin-bottom:16px;">🔐</div>
       <h2>Admin Access</h2>
-      <p>Enter your 4-digit PIN to continue</p>
-      <div class="pin-input">
+      <p>Sign in with an admin account to use this tab.</p>
+      <div class="pin-input" style="display:none;">
         <input type="password" maxlength="1" id="pin0" inputmode="numeric" />
         <input type="password" maxlength="1" id="pin1" inputmode="numeric" />
         <input type="password" maxlength="1" id="pin2" inputmode="numeric" />
@@ -1942,7 +1942,6 @@ function showList(user, all, appr, admin) {
 </main>
 
 <script>
-const ADMIN_PIN = "1234";
 const ALL_SITES = {"Main OR": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, "Float"], "IR": [1, 2], "NIR": [1, 2], "CT": [""], "MRI": [""], "Main Endo": [1, 2, 3], "OTM OR": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, "Float"], "OTM Endo": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "Jamail OR": [1, 2, 3, 4, 5, 6], "McNair OR": [1, 2, 3, 4, 5, 6, 7]};
 
 const DATA_URL = "https://gist.githubusercontent.com/achilles824/e0848739f280ecd40a3aa23ad9354997/raw/schedule_data.json";
@@ -3954,10 +3953,8 @@ pinInputs.forEach((input, idx) => {
 
 function checkPin() {
   const pin = pinInputs.map(i => i.value).join("");
-  if (pin === ADMIN_PIN) {
-    unlockAdmin(false);
-  } else {
-    document.getElementById("pinError").textContent = "Incorrect PIN. Try again.";
+  {
+    document.getElementById("pinError").textContent = "PIN access is retired. Sign in with your admin account.";
     pinInputs.forEach(i => i.value = "");
     pinInputs[0].focus();
     setTimeout(() => document.getElementById("pinError").textContent = "", 2000);
@@ -4568,6 +4565,8 @@ function startAutoSave() {
       }
     } catch(e) {
       console.warn("Autosave failed:", e.message);
+      const fb = document.querySelector(".view-btn[onclick='saveAssignments()']");
+      if (fb) { fb.textContent = "⚠ Not saved: sign in again"; fb.style.background = "#c0392b"; }
     }
   }, 5000);
 }
