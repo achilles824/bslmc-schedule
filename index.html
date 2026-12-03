@@ -1816,7 +1816,7 @@ function showList(user, all, appr, admin) {
   <div class="tab-content" id="tab-daily-ops">
     <div class="day-picker-section">
       <h2>Daily Operations</h2>
-      <a class="view-btn" href="https://otm-anesthesia-staffing-2026.ai.studio/" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;margin-top:12px;">Open Daily Operations ↗</a>
+      <a class="view-btn" href="https://otm-anesthesia-staffing-2026.dev" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;margin-top:12px;">Open Daily Operations ↗</a>
     </div>
   </div>
 
@@ -3864,6 +3864,7 @@ let currentAssignments = {};
 let draggingPerson = null;
 let staffFilterMD = true;
 let staffFilterAPP = true;
+let staffGroupFilter = "All"; // All | MN | Baylor | Locums
 
 // ── NAME SORT (Who's Working + Admin roster) ──
 let nameSortMode = "first";
@@ -4674,6 +4675,18 @@ function toggleStaffFilter(type) {
   renderAdminDay(currentAdminDate);
 }
 
+function setStaffGroupFilter(g) {
+  staffGroupFilter = (staffGroupFilter === g) ? "All" : g;
+  renderAdminDay(currentAdminDate);
+}
+
+// True if the person is McNair-only (campus) or carries an MN designation today.
+function isMcNairStaff(p) {
+  const prov = (SCHEDULE_DATA || []).find(x => x.name === p.name);
+  const campus = prov ? String(prov.campus || "").trim() : "";
+  return campus === "McNair" || /\bMN\b|\bMNC\b|MD-MNC|McNair/i.test(p.shift || "");
+}
+
 let transferSourceKey = null;
 let manualEntryRoomKey = null;
 let manualEntrySlot = null;
@@ -5103,6 +5116,10 @@ async function renderAdminDay(dateVal) {
       style="font-size:10px;padding:3px 8px;${staffFilterAPP?"background:rgba(62,207,142,0.15);border-color:var(--day);color:var(--day)":"color:var(--muted);border-color:var(--border)"}"
       onclick="toggleStaffFilter('APP')">APP</button>
     ${nameSortButtonHtml(true)}
+  </div>
+  <div class="staff-pool-filters" style="margin-top:4px;">
+    ${[["All","All","var(--accent)","rgba(79,142,247,0.15)"],["MN","MN","#14b8a6","rgba(20,184,166,0.15)"],["Baylor","Baylor","var(--accent)","rgba(79,142,247,0.15)"],["Locums","Locums","var(--accent2)","rgba(124,92,252,0.15)"]].map(([g,label,fg,bg]) =>
+      `<button class="toggle-btn" style="font-size:10px;padding:3px 8px;${staffGroupFilter===g?`background:${bg};border-color:${fg};color:${fg}`:"color:var(--muted);border-color:var(--border)"}" onclick="setStaffGroupFilter('${g}')">${label}</button>`).join("")}
   </div>`;
 
   // Count assignments per person
@@ -5124,6 +5141,12 @@ async function renderAdminDay(dateVal) {
     const isAPP = p.credential === "CRNA" || p.credential === "CAA" || p.credential === "Resident";
     if (isMD && !staffFilterMD) return false;
     if (isAPP && !staffFilterAPP) return false;
+    if (staffGroupFilter !== "All") {
+      if (p.isCV || p.agency === "Manual") return false;
+      if (staffGroupFilter === "MN" && !isMcNairStaff(p)) return false;
+      if (staffGroupFilter === "Baylor" && p.agency !== "Baylor") return false;
+      if (staffGroupFilter === "Locums" && (p.agency === "Baylor" || !p.agency)) return false;
+    }
     return true;
   });
   const _credOrder = { MD: 0, CRNA: 1, CAA: 2, Resident: 3 };
