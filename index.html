@@ -253,6 +253,7 @@ function showList(user, all, appr, admin) {
     if (!user) {
       window.__ctIsAdmin = false;
       if (typeof adminUnlocked !== "undefined" && adminUnlocked) lockAdmin();
+      try { localStorage.removeItem("bslmcRoster"); } catch (e) {}
       setWho(null); gate(true); showSignIn(); return;
     }
     setWho("");
@@ -271,6 +272,7 @@ function showList(user, all, appr, admin) {
       if (admin && !ok) await set(ref(db, "approved/" + user.uid), true);
       try { localStorage.setItem(GATE_KEY, user.uid); } catch (e) {}
       setGated(false);
+      if (typeof loadData === "function") loadData();
       if (typeof prefillMyName === "function") prefillMyName(me.name);
       if (admin && typeof unlockAdmin === "function") unlockAdmin(true);
       smsAfterSignIn(admin);
@@ -2010,37 +2012,67 @@ function prefillMyName(name) {
   }
 }
 
-async function loadData() {
-  try {
-    const res = await fetch(DATA_URL + "?t=" + Date.now());
-    if (!res.ok) throw new Error("Failed to load");
-    const data = await res.json();
-    // Handle both old format (array) and new format ({providers, sites})
-    if (Array.isArray(data)) {
-      SCHEDULE_DATA = data;
-    } else {
-      SCHEDULE_DATA = data.providers || [];
-      // Merge live sites data from Gist with baked-in historical data
-      if (data.sites) {
-        Object.assign(SITES_DATA, data.sites);
-      }
-    }
-    lastUpdated = new Date();
-    dataLoaded = true;
-    document.getElementById("loadingState").innerHTML = `
+// Roster: providers come from Firebase roster/ (approved users only), with the
+// last copy kept on this device for offline starts. Sites still come from the
+// Gist until the Apps Script moves (ROSTER_TO_FIREBASE_SPEC §7).
+const ROSTER_CACHE_KEY = "bslmcRoster";
+function applyProviders(list) {
+  SCHEDULE_DATA = list;
+  lastUpdated = new Date();
+  dataLoaded = true;
+  const ls = document.getElementById("loadingState");
+  if (ls) ls.innerHTML = `
       <div class="empty-state">
         <div class="icon">📅</div>
         <h3>Search for a provider</h3>
         <p>Type your name above to see your schedule</p>
       </div>`;
-  } catch(e) {
-    document.getElementById("loadingState").innerHTML = `
+}
+
+async function loadData() {
+  // 1. Show the device copy right away (offline, or before sign-in finishes).
+  try {
+    const cached = localStorage.getItem(ROSTER_CACHE_KEY);
+    if (cached && !dataLoaded) applyProviders(JSON.parse(cached));
+  } catch (e) {}
+
+  // 2. Live roster from Firebase. Fails quietly until the user is signed in;
+  //    route() calls loadData() again right after an approved sign-in.
+  let fresh = false;
+  try {
+    const r = await window.fbGet("roster");
+    if (r && r.providersJson) {
+      const list = JSON.parse(r.providersJson);
+      if (Array.isArray(list) && list.length) {
+        applyProviders(list);
+        fresh = true;
+        try { localStorage.setItem(ROSTER_CACHE_KEY, r.providersJson); } catch (e) {}
+      }
+      if (r.sitesJson) Object.assign(SITES_DATA, JSON.parse(r.sitesJson));
+    }
+  } catch (e) {
+    console.warn("Roster load:", e.message);
+  }
+
+  // 3. Sites from the Gist (interim). Room counts only.
+  try {
+    const res = await fetch(DATA_URL + "?t=" + Date.now());
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.sites) Object.assign(SITES_DATA, data.sites);
+    }
+  } catch (e) {}
+
+  if (!dataLoaded) {
+    const ls = document.getElementById("loadingState");
+    if (ls) ls.innerHTML = `
       <div class="empty-state">
         <div class="icon">⚠️</div>
         <h3>Could not load schedule</h3>
-        <p>Please refresh the page to try again</p>
+        <p>Sign in, then refresh the page to try again</p>
       </div>`;
   }
+  return fresh;
 }
 let adminUnlocked = false;
 let adminViaSignIn = false;   // true when an admins/{uid} sign-in opened the Admin tab (no PIN, no auto-lock)
