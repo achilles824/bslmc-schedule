@@ -200,7 +200,16 @@
       <button class="view-btn" style="margin-top:14px;" onclick="ctSignOut()">Sign out</button>${skipLink()}`);
   }
 
-function showList(user, all, appr, admin) {
+// Does a sign-up's verified phone match the text-directory number for the name they chose?
+  // "match" | "mismatch" | "none" (no directory number for that name)
+  const dirMatch = (c, dir) => {
+    const e = (dir || {})[smsKey(c.name)];
+    const want = digits10(e && e.phone);
+    if (!want) return "none";
+    return want === digits10(c.phone) ? "match" : "mismatch";
+  };
+
+function showList(user, all, appr, admin, dir) {
     const cred = {};
     (typeof SCHEDULE_DATA !== "undefined" ? SCHEDULE_DATA : []).forEach(p => { if (p && p.name) cred[p.name] = p.credential || ""; });
     const byName = (a, b) => a[1].name.localeCompare(b[1].name);
@@ -208,6 +217,19 @@ function showList(user, all, appr, admin) {
     const listed = entries.filter(([u]) => appr[u] === true).sort(byName);
     const pending = admin ? entries.filter(([u]) => appr[u] !== true).sort(byName) : [];
     window.__ctAll = all || {};
+    window.__ctDir = dir || {};
+    window.__ctAppr = appr || {};
+    const taken = new Set(listed.map(([, c]) => smsNorm(c.name)));
+    const tagStyle = "font-size:11px;font-weight:600;";
+    const matchTag = (c, isPending) => {
+      const m = dirMatch(c, dir);
+      const dup = isPending && taken.has(smsNorm(c.name));
+      let t = dup ? `<span style="${tagStyle}color:var(--cancel);">⚠ name already has an approved account</span>` : "";
+      if (m === "mismatch") t += `<span style="${tagStyle}color:var(--cancel);">⚠ number differs from directory</span>`;
+      else if (isPending && m === "match") t += `<span style="${tagStyle}color:#16a34a;">✓ number matches directory</span>`;
+      else if (isPending) t += `<span style="font-size:11px;color:var(--muted);">no directory number for this name</span>`;
+      return t;
+    };
     const phoneLinks = c => {
       const d = digits10(c.phone);
       return d ? `<a href="tel:${e164(d)}" style="font-size:14px;">${pretty(d)}</a>
@@ -221,6 +243,7 @@ function showList(user, all, appr, admin) {
       key: (c.name + " " + (cred[c.name] || "")).toLowerCase(), html: `
         <div class="ct-row" style="${rowStyle}">
           ${nameCell(c)}
+          ${admin ? matchTag(c, false) : ""}
           ${phoneLinks(c)}
           ${c.email ? `<a href="mailto:${esc(c.email)}" style="font-size:12px;color:var(--muted);">Email</a>` : ""}
           ${admin ? `<a href="#" onclick="ctEditName('${u}');return false;" style="font-size:12px;color:var(--muted);">Edit name</a>` : ""}
@@ -229,9 +252,10 @@ function showList(user, all, appr, admin) {
     const pendingHtml = pending.length ? `<div class="search-section" style="border:1px solid var(--special);">
         <h2 style="font-size:16px;">Waiting for approval <span style="font-size:13px;color:var(--muted);font-weight:400;">${pending.length}</span></h2>
         <p style="color:var(--muted);font-size:12px;margin:4px 0 8px;">Approve only people you recognize. Rejecting deletes their entry; they can sign up again.</p>
-        <button class="view-btn" style="padding:6px 12px;margin-bottom:6px;" onclick="ctBulkApprove()">Approve everyone whose number is in the text directory</button>
+        <button class="view-btn" style="padding:6px 12px;margin-bottom:6px;" onclick="ctBulkApprove()">Approve everyone whose number matches their directory entry</button>
         ${pending.map(([u, c]) => `<div style="${rowStyle}">
           ${nameCell(c)}
+          ${matchTag(c, true)}
           ${phoneLinks(c)}
           <a href="#" onclick="ctEditName('${u}');return false;" style="font-size:12px;color:var(--muted);">Edit name</a>
           <button class="view-btn" style="padding:6px 12px;" onclick="ctApprove('${u}')">Approve</button>
@@ -282,7 +306,8 @@ function showList(user, all, appr, admin) {
         get(ref(db, "approved")).then(s => s.val() || {})
       ]));
       if (admin) appr[user.uid] = true;
-      showList(user, all, appr, admin);
+      const dir = admin ? await withTimeout(get(ref(db, "smsContacts")).then(s => s.val() || {})).catch(() => ({})) : {};
+      showList(user, all, appr, admin, dir);
     } catch (e) {
       console.error("[Contacts]", e);
       // Offline or network-blocked: a person already approved on this device
@@ -399,6 +424,14 @@ function showList(user, all, appr, admin) {
   const refresh = () => route(auth.currentUser);
   const nameOf = uid => ((window.__ctAll || {})[uid] || {}).name || "this person";
   window.ctApprove = async uid => {
+    const c = (window.__ctAll || {})[uid] || {};
+    const m = dirMatch(c, window.__ctDir);
+    const dup = Object.entries(window.__ctAll || {}).some(([u, x]) => u !== uid && x && (window.__ctAppr || {})[u] === true && smsNorm(x.name) === smsNorm(c.name));
+    const warn = [];
+    if (dup) warn.push("Someone with this name already has an approved account.");
+    if (m === "mismatch") warn.push("This phone does not match the text-directory number for " + c.name + ".");
+    if (m === "none") warn.push("There is no text-directory number for " + c.name + " to check against.");
+    if (warn.length && !confirm(warn.join("\n") + "\n\nApprove " + (c.name || "this person") + " anyway?")) return;
     try { await set(ref(db, "approved/" + uid), true); refresh(); }
     catch (e) { alert("Approve failed: " + authMsg(e)); }
   };
@@ -412,10 +445,10 @@ function showList(user, all, appr, admin) {
         get(ref(db, "contacts")).then(s => s.val() || {}),
         get(ref(db, "approved")).then(s => s.val() || {})
       ]));
-      const known = new Set(Object.values(dir).map(e => digits10(e && e.phone)).filter(Boolean));
-      const hits = Object.entries(all).filter(([u, c]) => c && c.name && appr[u] !== true && known.has(digits10(c.phone)));
-      if (!hits.length) { alert("No pending sign-ups match a number in the text directory."); return; }
-      if (!confirm("Approve " + hits.length + " sign-up" + (hits.length === 1 ? "" : "s") + " whose number is in the text directory?\n\n" +
+      const taken = new Set(Object.entries(all).filter(([u, c]) => c && c.name && appr[u] === true).map(([, c]) => smsNorm(c.name)));
+      const hits = Object.entries(all).filter(([u, c]) => c && c.name && appr[u] !== true && dirMatch(c, dir) === "match" && !taken.has(smsNorm(c.name)));
+      if (!hits.length) { alert("No pending sign-up has a number that matches the directory entry for their name."); return; }
+      if (!confirm("Approve " + hits.length + " sign-up" + (hits.length === 1 ? "" : "s") + " whose number matches the directory entry for their name?\n\n" +
                    hits.map(([u, c]) => "- " + c.name + "  " + c.phone).join("\n"))) return;
       let ok = 0; const failed = [];
       for (const [u, c] of hits) {
