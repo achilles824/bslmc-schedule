@@ -6811,6 +6811,13 @@ async function deleteEndoEntry(date, safeName) {
       }).join("") + '</table>';
   }
 
+  // Display order only: alphabetical by last name (same splitName rule as
+  // Who's Working). Room placement still uses the generator's pick order.
+  function byLast(a, b) {
+    const x = splitName(a), y = splitName(b);
+    return x.last.localeCompare(y.last) || x.first.localeCompare(y.first) || a.localeCompare(b);
+  }
+
   function cellHtml(r, date, area, pool) {
     const names = (r.picks[date] && r.picks[date][area][pool]) || [];
     const want = r.need[date] ? r.need[date][area][pool] : 0;
@@ -6826,7 +6833,7 @@ async function deleteEndoEntry(date, safeName) {
               "cursor:pointer;" + (isOpen ? "background:rgba(79,142,247,0.08);" : "")) + '"' +
             (isLocked ? "" : ' onclick="EndoGen.toggleCell(\'' + key + '\')"') + '>';
     if (!names.length && !want) h += '<span style="color:var(--muted);font-size:11px;">—</span>';
-    names.forEach(n => {
+    names.slice().sort(byLast).forEach(n => {
       const e = byName[n] || {};
       const late = isSoftTier(e.tier);
       // Preferred for Main Endo but placed at OTM. Not an error — the
@@ -6863,7 +6870,8 @@ async function deleteEndoEntry(date, safeName) {
     if (!openCell) return "";
     const [date, area, pool] = openCell.split("|");
     const alts = r.bench.filter(b => b.date===date && b.area===area && b.pool===pool);
-    const free = alts.filter(b => b.free), used = alts.filter(b => !b.free);
+    const free = alts.filter(b => b.free).sort((a, b) => byLast(a.name, b.name)),
+          used = alts.filter(b => !b.free).sort((a, b) => byLast(a.name, b.name));
     const dt = new Date(date.split("-")[0], date.split("-")[1]-1, date.split("-")[2]);
     let h = '<div style="border:1px solid var(--accent);border-radius:8px;padding:14px 16px;margin-top:14px;">' +
       '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">' +
@@ -6993,7 +7001,7 @@ async function deleteEndoEntry(date, safeName) {
     const rows = [["Main Endo","MD"],["Main Endo","APP"],
                   ["OTM Endo","MD"],["OTM Endo","APP"]].map(([area,pool]) => {
       return [area.replace(" Endo","") + " " + pool,
-        ...r.days.map(d => (r.picks[d] && r.picks[d][area][pool]) || [])];
+        ...r.days.map(d => ((r.picks[d] && r.picks[d][area][pool]) || []).slice().sort(byLast))];
     });
     const dt = new Date(r.monday.split("-")[0], r.monday.split("-")[1]-1, r.monday.split("-")[2]);
     const title = "Endo assignments — week of " + DAYS_SHORT[dt.getDay()] + " " +
