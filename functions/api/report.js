@@ -97,9 +97,18 @@ function buildReport(date, fb, finalized) {
     ? '<p style="color:#16a34a;font-weight:bold;margin:0 0 12px;">✓ Finalized</p>'
     : '<p style="color:#dc2626;font-weight:bold;margin:0 0 12px;">NOT FINALIZED — assignments may still change. Check the portal for updates.</p>';
 
+  // PACU / Pain / Airway MDs, saved by the Admin tab at assignments/{date}/__roles
+  const roles = (fb && fb.__roles) || {};
+  const ROLE_COLS = ["PACU", "Pain", "Airway"];
+  const rolesHtml = `<table style="border-collapse:collapse;width:100%;max-width:900px;margin:0 0 16px;">
+<thead><tr>${ROLE_COLS.map(r => `<th ${th}>${r}</th>`).join("")}</tr></thead>
+<tbody><tr>${ROLE_COLS.map(r => `<td ${td}>${esc(roles[r] || "—")}</td>`).join("")}</tr></tbody>
+</table>`;
+
   const html = `<div style="font-family:Arial,sans-serif;">
 <h2 style="font-size:17px;margin:0 0 4px;">Anesthesia OR Assignments — ${esc(dayLabel)}</h2>
 ${status}
+${rolesHtml}
 <table style="border-collapse:collapse;width:100%;max-width:900px;">
 <thead><tr><th ${th}>Room</th><th ${th}>First Case</th><th ${th}>Anesthesiologist</th><th ${th}>APP</th><th ${th}>Surgeon</th></tr></thead>
 <tbody>${body}</tbody>
