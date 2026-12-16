@@ -4203,7 +4203,11 @@ function renderRoleBar(dateVal) {
   const el = document.getElementById("adminRoles");
   if (!el) return;
   const roles = (currentAssignments && currentAssignments.__roles) || {};
-  const opts = _roleMdNames(dateVal).map(n => '<option value="' + _escHtml(n) + '"></option>').join("");
+  const today = _roleMdNames(dateVal);
+  // Today's MDs first, then every other MD on the roster (came in to help)
+  const others = (SCHEDULE_DATA || []).filter(p => p.credential === "MD" && !today.includes(p.name))
+    .map(p => p.name).sort((a, b) => a.localeCompare(b));
+  const opts = today.concat(others).map(n => '<option value="' + _escHtml(n) + '"></option>').join("");
   const boxStyle = "flex:1;min-width:180px;";
   const labelStyle = "display:block;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;";
   const inputStyle = "flex:1;min-width:0;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface2);color:var(--text);font-size:13px;";
@@ -4236,9 +4240,24 @@ function setDayRole(role, input) {
     if (hits.length === 1) name = hits[0];
   }
   if (!name) {
-    alert('"' + val + '" isn\'t one of the MDs working today. Pick a name from the list.');
-    renderRoleBar(currentAdminDate);
-    return;
+    // Not working today. Look in the full roster, then allow the name as typed.
+    const stop = msg => { alert(msg); renderRoleBar(currentAdminDate); };
+    const all = SCHEDULE_DATA || [];
+    let hit = all.find(p => p.name.toLowerCase() === low);
+    if (!hit) {
+      const near = all.filter(p => p.credential === "MD" && p.name.toLowerCase().indexOf(low) > -1);
+      if (near.length > 1) { stop('More than one MD matches "' + val + '". Pick the full name from the list.'); return; }
+      hit = near[0];
+    }
+    if (hit && hit.credential && hit.credential !== "MD") {
+      stop(hit.name + " is listed as " + hit.credential + ". " + role + " needs an MD.");
+      return;
+    }
+    const ask = hit
+      ? hit.name + " is not scheduled to work today.\n\nAssign to " + role + " anyway?"
+      : '"' + val + '" is not on the roster.\n\nAssign to ' + role + " as typed? Use the full name.";
+    if (!confirm(ask)) { renderRoleBar(currentAdminDate); return; }
+    name = hit ? hit.name : val;
   }
   saveDayRole(role, name);
 }
