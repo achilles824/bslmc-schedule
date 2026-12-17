@@ -55,7 +55,22 @@ function toList(v) {
   return [];
 }
 
-function buildReport(date, fb, finalized) {
+// Main charge MD = whoever has "Charge" in their QGenda label that day (same
+// rule as the portal's CHARGE tag), leaving out anyone marked Sick / Call in.
+function mainChargeFor(date, providersJson, fb) {
+  let list;
+  try { list = JSON.parse(providersJson); } catch (e) { return "See portal"; }
+  if (!Array.isArray(list)) return "See portal";
+  const [y, m, d] = date.split("-").map(Number);
+  const alt = m + "/" + d + "/" + String(y).slice(2); // locum date keys are M/D/YY
+  const sick = toList(fb && fb.__sick).map(n => String(n).toLowerCase());
+  return list.filter(p => {
+    if (!p || !p.name || !p.shifts || (p.credential && p.credential !== "MD")) return false;
+    return /\bcharge\b/i.test(p.shifts[date] || p.shifts[alt] || "") && !sick.includes(p.name.toLowerCase());
+  }).map(p => p.name).join(", ");
+}
+
+function buildReport(date, fb, finalized, mainCharge) {
   const [y, m, d] = date.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
   const dayLabel = DAYS[dt.getUTCDay()] + ", " + MONTHS[m - 1] + " " + d + ", " + y;
@@ -98,8 +113,8 @@ function buildReport(date, fb, finalized) {
     : '<p style="color:#dc2626;font-weight:bold;margin:0 0 12px;">NOT FINALIZED — assignments may still change. Check the portal for updates.</p>';
 
   // PACU / Pain / Airway MDs, saved by the Admin tab at assignments/{date}/__roles
-  const roles = (fb && fb.__roles) || {};
-  const ROLE_COLS = ["PACU", "Pain", "Airway"];
+  const roles = Object.assign({}, fb && fb.__roles, { "Main Charge": mainCharge });
+  const ROLE_COLS = ["Main Charge", "McNair Charge", "PACU", "Pain", "Airway"];
   const rolesHtml = `<table style="border-collapse:collapse;width:100%;max-width:900px;margin:0 0 16px;">
 <thead><tr>${ROLE_COLS.map(r => `<th ${th}>${r}</th>`).join("")}</tr></thead>
 <tbody><tr>${ROLE_COLS.map(r => `<td ${td}>${esc(roles[r] || "—")}</td>`).join("")}</tr></tbody>
@@ -135,14 +150,16 @@ export async function onRequestGet(context) {
   const date = url.searchParams.get("date") || houstonToday();
   if (!DATE_KEY.test(date)) return json({ error: "date must be YYYY-MM-DD" }, 400);
 
-  let fb, fin;
+  let fb, fin, providersJson;
   try {
-    [fb, fin] = await Promise.all([
+    [fb, fin, providersJson] = await Promise.all([
       fbRead(dbUrl, env.FIREBASE_DB_SECRET, "assignments/" + date),
-      fbRead(dbUrl, env.FIREBASE_DB_SECRET, "finalized/" + date)
+      fbRead(dbUrl, env.FIREBASE_DB_SECRET, "finalized/" + date),
+      // A roster problem must not stop the email
+      fbRead(dbUrl, env.FIREBASE_DB_SECRET, "roster/providersJson").catch(() => null)
     ]);
   } catch (e) {
     return json({ error: e.message }, 502); // message never includes the secret
   }
-  return json(buildReport(date, fb, fin === true));
+  return json(buildReport(date, fb, fin === true, mainChargeFor(date, providersJson, fb)));
 }
