@@ -4187,7 +4187,7 @@ function _isCvPlaceholder(person) {
 // assignments at assignments/{date}/__roles as { Airway: "Name", ... }.
 // Values are plain name strings, NOT { name } objects, so every loop that
 // walks rooms looking for .name passes over them untouched.
-const ROLE_TAGS = ["Airway", "PACU", "Pain"];
+const ROLE_TAGS = ["McNair Charge", "Airway", "PACU", "Pain"];
 
 function rolesFor(name, roleMap) {
   const m = roleMap || (currentAssignments && currentAssignments.__roles) || {};
